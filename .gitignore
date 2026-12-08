@@ -1,0 +1,15 @@
+# 构建产物与中间文件
+build/
+*.apk
+*.unsigned.apk
+*.aligned.apk
+*.dex
+*.class
+res.zip
+
+# 密钥与凭据，绝不入库
+*.keystore
+*.jks
+*.p12
+*.pem
+*.env
