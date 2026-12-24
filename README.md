@@ -4,31 +4,33 @@ HyperOS / MIUI 状态栏时钟显秒的 LSPosed 模块。状态栏原生只显�
 
 ## 功能
 
-- 状态栏时钟实时显秒：`20:19:03`
-- 息屏自动停止刷新，亮屏立即恢复
-- 跨分钟边界、12/24 小时制、控制中心大时钟均正常
-- 不修改系统资源，不动 `MiuiClock` 原有逻辑，只在其 `updateTime()` 返回后追加秒数
+- 桌面状态栏、通知栏/控制中心、锁屏左上角状态栏时钟实时显秒：`20:19:03`
+- 息屏自动彻底停表（零唤醒），亮屏、解锁、切换通知中心瞬间同步刷新，无旧时间闪现
+- `startMs` 锚定整秒 `+10ms` 定时调度 + `mCalendar` 单时间戳原子同步，消除跳秒与跨分钟时间撕裂
+- 保留原有 `Spannable` 富文本样式，12/24 小时制、控制中心大时钟均正常
+- 不修改系统资源，不破坏锁屏大时钟与景深壁纸排版，兼容全部 HyperOS 锁屏样式
 
 ## 原理
 
 HyperOS 4 的状态栏时钟控件是 `com.android.systemui.statusbar.views.MiuiClock`，而非死代码 `statusbar.policy.Clock`（后者无人引用，改 `clock_seconds` 不会生效）。
 
-模块在 `com.android.systemui` 进程内做三件事：
+模块在 `com.android.systemui` 进程内做四件事：
 
-1. Hook `MiuiClock.updateTime()`，方法返回后对 `getText()` 正则匹配 `(\d{1,2}:\d{2})(?!\d)`，命中则插入 `:ss`
-2. Hook `MiuiClock.onAttachedToWindow()`，把实例登记进弱引用集合并立即刷新一次
-3. 单主循环按整秒对齐（`1000 - now % 1000`）驱动 tick，仅屏幕点亮时执行；收到 `SCREEN_OFF` 后降为 5 秒一次空巡检，息屏期间零 `updateTime` 调用
+1. Hook `MiuiClock.updateTime()`：执行前将控制器共享 `mCalendar` 同步至同一次采集的 `nowMs`，返回后对 `getText()` 匹配 `HH:mm`（或原地更新已有 `:ss`），使用预生成静态秒表零分配注入 `:ss` 并保留 `Spanned` 样式
+2. Hook `MiuiClock.onAttachedToWindow()` 与 `MiuiClock.updateClockVisibility()`：新实例挂载或从 `INVISIBLE/GONE` 恢复 `VISIBLE`（如解锁回桌面、横竖屏切换）时立即同步刷新一次，避免首帧闪现旧时间
+3. Hook `MiuiKeyguardStatusBarView.setKeyguardStatusBarClock(boolean)` 与 `onAttachedToWindow()`：启用锁屏左上角原生 `MiuiClock`（`app:id/keyguard_clock`），隐藏原位运营商文字，息屏/AOD 自动隐藏且零额外定时器
+4. 单主循环按 `startMs` 锚定每整秒 `+10ms` 驱动 tick，仅刷新 `isAttachedToWindow() && getVisibility() == View.VISIBLE` 的实例；使用 `ApplicationContext` + `RECEIVER_NOT_EXPORTED` 监听 `SCREEN_ON/OFF`，收到 `SCREEN_OFF` 后立即 `removeCallbacks` 彻底停表
 
 ## 构建
 
-依赖 JDK 8、Android SDK build-tools 29.0.3、Python。
+依赖 JDK 8+、Android SDK build-tools 29.0.3、Python。
 
 ```bash
 bash build.sh
 # 产物: build/ClockSec.apk
 ```
 
-链路是手写的 aapt2 → javac → d8 → zipalign → apksigner，不依赖 Gradle。`stub/` 下是 libxposed API 最小桩，只参与编译、不进 dex。
+链路是手写的 aapt2 → javac → d8 → zipalign → apksigner，不依赖 Gradle。`stub/` 下是 libxposed API 最小桩，只参与编译、不进 dex；调试签名默认持久化在 `.clocksec-debug.keystore`（已忽略入库），重复构建可直接 `adb install -r` 覆盖安装。
 
 ## 安装
 
