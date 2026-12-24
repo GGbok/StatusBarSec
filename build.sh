@@ -60,14 +60,12 @@ echo "[6/7] zipalign"
 "$BT/zipalign.exe" -f -p 4 "$OUT/$APK_NAME.unsigned.apk" "$OUT/$APK_NAME.aligned.apk"
 
 echo "[7/7] sign"
-KS="$OUT/debug.keystore"
+KS="${KEYSTORE:-.clocksec-debug.keystore}"
 if [ ! -f "$KS" ]; then
     keytool -genkeypair -v -keystore "$KS" -storepass android -keypass android \
         -alias clocksec -keyalg RSA -keysize 2048 -validity 10000 \
         -dname "CN=ClockSec, OU=mod, O=seagull, L=CN, S=CN, C=CN" >/dev/null 2>&1
 fi
-"$BT/apksigner.bat" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android \
-    --out "$OUT/$APK_NAME.apk" "$OUT/$APK_NAME.aligned.apk" || \
 java -jar "$BT/lib/apksigner.jar" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android \
     --out "$OUT/$APK_NAME.apk" "$OUT/$APK_NAME.aligned.apk"
 
